@@ -1,0 +1,17 @@
+{
+  "name": "poeage-functions",
+  "private": true,
+  "main": "index.js",
+  "engines": {
+    "node": "20"
+  },
+  "scripts": {
+    "create-tenant": "node scripts/create-tenant.js",
+    "set-role": "node scripts/set-role.js",
+    "seed-emulator": "node scripts/seed-emulator.js"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "firebase-functions": "^6.0.0"
+  }
+}

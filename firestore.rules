@@ -1,0 +1,138 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isPlatformAdmin() {
+      return signedIn() && request.auth.token.platformAdmin == true;
+    }
+
+    function sameTenant(tenantId) {
+      return signedIn()
+        && request.auth.token.tenantId is string
+        && tenantId == request.auth.token.tenantId;
+    }
+
+    function canManageTenant(tenantId) {
+      return sameTenant(tenantId)
+        && request.auth.token.role in ['admin', 'principal', 'hod', 'staff'];
+    }
+
+    function canAdministerTenant(tenantId) {
+      return sameTenant(tenantId) && request.auth.token.role == 'admin';
+    }
+
+    match /tenants/{tenantId} {
+      allow read: if signedIn() && isPlatformAdmin();
+      allow write: if false;
+    }
+
+    match /users/{userId} {
+      allow read: if signedIn()
+        && (request.auth.uid == userId || isPlatformAdmin() || canManageTenant(resource.data.tenantId));
+      allow create: if false;
+      allow update: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'phone', 'avatar']);
+      allow delete: if isPlatformAdmin() || canAdministerTenant(resource.data.tenantId);
+    }
+
+    match /courses/{courseId} {
+      allow read: if isPlatformAdmin()
+        || (sameTenant(resource.data.tenantId)
+          && (resource.data.published == true || canManageTenant(resource.data.tenantId)));
+      allow write: if false;
+    }
+
+    match /enrollments/{enrollmentId} {
+      allow read: if isPlatformAdmin()
+        || (sameTenant(resource.data.tenantId)
+          && (resource.data.studentId == request.auth.uid || canManageTenant(resource.data.tenantId)));
+      allow write: if false;
+    }
+
+    match /assignments/{assignmentId} {
+      allow read: if sameTenant(resource.data.tenantId);
+      allow write: if false;
+    }
+
+    match /assignmentSubmissions/{submissionId} {
+      allow read: if sameTenant(resource.data.tenantId)
+        && (resource.data.studentId == request.auth.uid || canManageTenant(resource.data.tenantId));
+      allow write: if false;
+    }
+
+    match /attendance/{attendanceId} {
+      allow read: if sameTenant(resource.data.tenantId)
+        && (resource.data.studentId == request.auth.uid || canManageTenant(resource.data.tenantId));
+      allow write: if false;
+    }
+
+    match /timetableEntries/{entryId} {
+      allow read: if sameTenant(resource.data.tenantId);
+      allow write: if false;
+    }
+
+    match /tracks/{trackId} {
+      allow read: if sameTenant(resource.data.tenantId);
+      allow write: if false;
+    }
+
+    match /assessments/{assessmentId} {
+      allow read: if sameTenant(resource.data.tenantId);
+      allow write: if false;
+    }
+
+    match /assessmentKeys/{assessmentId} {
+      allow read: if canManageTenant(resource.data.tenantId)
+        || (sameTenant(resource.data.tenantId)
+          && get(/databases/$(database)/documents/assessments/$(assessmentId)).data.kind == 'daily'
+          && get(/databases/$(database)/documents/assessments/$(assessmentId)).data.dueAt <= request.time.toMillis());
+      allow write: if false;
+    }
+
+    match /assessmentAttempts/{attemptId} {
+      allow read: if sameTenant(resource.data.tenantId)
+        && (resource.data.studentId == request.auth.uid || canManageTenant(resource.data.tenantId));
+      allow write: if false;
+    }
+
+    match /exams/{examId} {
+      allow read: if sameTenant(resource.data.tenantId);
+      allow write: if false;
+    }
+
+    match /examResults/{resultId} {
+      allow read: if sameTenant(resource.data.tenantId)
+        && (resource.data.studentId == request.auth.uid || canManageTenant(resource.data.tenantId));
+      allow write: if false;
+    }
+
+    match /contentProgress/{progressId} {
+      allow read: if signedIn()
+        && sameTenant(resource.data.tenantId)
+        && (resource.data.userId == request.auth.uid || canManageTenant(resource.data.tenantId));
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid
+        && sameTenant(request.resource.data.tenantId)
+        && request.resource.data.percentage is int
+        && request.resource.data.percentage >= 0
+        && request.resource.data.percentage <= 100;
+      allow update: if signedIn()
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.tenantId == resource.data.tenantId
+        && sameTenant(request.resource.data.tenantId)
+        && request.resource.data.percentage is int
+        && request.resource.data.percentage >= 0
+        && request.resource.data.percentage <= 100;
+      allow delete: if isPlatformAdmin() || canAdministerTenant(resource.data.tenantId);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
