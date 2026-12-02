@@ -1,24 +1,58 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { GraduationCap, Mail, Lock, User, Phone, Zap, ArrowRight, ChevronDown } from "lucide-react";
+import { GraduationCap, Mail, Lock, User, Phone, Zap, ArrowRight, ChevronDown, Building2 } from "lucide-react";
 import { motion } from "motion/react";
+import { httpsCallable } from "firebase/functions";
 import { useAuth } from "../../context/AuthContext";
 import type { UserRole } from "../../context/AuthContext";
+import { functions } from "../../lib/firebase";
+
+type DepartmentOption = { id: string; name: string };
 
 export function Register() {
   const navigate = useNavigate();
   const { register } = useAuth();
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [departments, setDepartments] = useState<DepartmentOption[]>([]);
+  const [institutionName, setInstitutionName] = useState("");
   const [formData, setFormData] = useState({
     name: "",
     email: "",
     phone: "",
     tenantJoinCode: "",
+    departmentId: "",
     password: "",
     confirmPassword: "",
     role: "student",
   });
+
+  useEffect(() => {
+    setDepartments([]);
+    setInstitutionName("");
+    setFormData((current) => ({ ...current, departmentId: "" }));
+    const callable = functions;
+    if (!callable || formData.tenantJoinCode.length < 24) return;
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const { data } = await httpsCallable<
+          { tenantJoinCode: string },
+          { institution: string; departments: DepartmentOption[] }
+        >(callable, "listDepartmentsByJoinCode")({ tenantJoinCode: formData.tenantJoinCode });
+        if (cancelled) return;
+        setInstitutionName(data.institution);
+        setDepartments(data.departments);
+        setError("");
+      } catch (lookupError) {
+        if (!cancelled) setError(lookupError instanceof Error ? lookupError.message : "Unable to load departments.");
+      }
+    }, 400);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [formData.tenantJoinCode]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -36,6 +70,7 @@ export function Register() {
         formData.role as UserRole,
         formData.phone,
         formData.tenantJoinCode,
+        formData.departmentId || undefined,
       );
       navigate("/student");
     } catch (submitError) {
@@ -131,6 +166,32 @@ export function Register() {
               />
             </div>
 
+            {institutionName && (
+              <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">Joining {institutionName}</p>
+            )}
+
+            {departments.length > 0 && (
+              <div className="space-y-1.5">
+                <label htmlFor="register-department" className="text-sm font-semibold">Department</label>
+                <div className="relative">
+                  <Building2 className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                  <select
+                    id="register-department"
+                    value={formData.departmentId}
+                    onChange={(e) => setFormData({ ...formData, departmentId: e.target.value })}
+                    className="w-full pl-10 pr-10 py-3 rounded-xl border border-border bg-muted/40 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary/50 focus:bg-card transition-all appearance-none"
+                    required
+                  >
+                    <option value="">Select your department</option>
+                    {departments.map((department) => (
+                      <option key={department.id} value={department.id}>{department.name}</option>
+                    ))}
+                  </select>
+                  <ChevronDown className="absolute right-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+                </div>
+              </div>
+            )}
+
             {/* Role */}
             <div className="space-y-1.5">
               <label className="text-sm font-semibold">Role</label>
@@ -181,11 +242,12 @@ export function Register() {
 
             <motion.button
               type="submit"
+              disabled={isLoading}
               whileTap={{ scale: 0.98 }}
-              className="w-full flex items-center justify-center gap-2 py-2.5 mt-2 rounded-md font-medium text-primary-foreground bg-primary hover:bg-primary/90 transition-colors"
+              className="w-full flex items-center justify-center gap-2 py-2.5 mt-2 rounded-md font-medium text-primary-foreground bg-primary hover:bg-primary/90 disabled:opacity-60 transition-colors"
             >
-              Create Account
-              <ArrowRight className="w-4 h-4" />
+              {isLoading ? "Creating account..." : "Create Account"}
+              {!isLoading && <ArrowRight className="w-4 h-4" />}
             </motion.button>
           </form>
 
@@ -193,6 +255,12 @@ export function Register() {
             Already have an account?{" "}
             <Link to="/login" className="text-primary hover:underline font-semibold">
               Sign in
+            </Link>
+          </p>
+          <p className="text-center text-sm text-muted-foreground mt-2">
+            Not admitted yet?{" "}
+            <Link to="/apply" className="text-primary hover:underline font-semibold">
+              Apply for admission
             </Link>
           </p>
         </div>

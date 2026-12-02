@@ -40,6 +40,10 @@
 
   The seed command also adds starter tracks and short practice sets for local testing. Real curricula, lessons and question banks must be entered by the institution, and daily tests should be scheduled in advance using their opening and closing times.
 
+  Institution staff (Institution Admin, Branch Admin and Instructors) manage **Departments** from the sidebar. Once an institution has departments, students must pick one when they register, and the registration form loads the list after the institution join code is entered. Department names changed later are propagated to the students already in them, and a department that still has students or pending applications cannot be deleted. The local seed adds four sample departments.
+
+  Prospective students can apply without an account at `/apply` using the institution join code, choosing a preferred department. Staff review applications under **Admissions**. Approving one creates the student account in the chosen department and shows a one-time temporary password that staff must share securely with the applicant (the student can also use "Forgot password"). Rejecting records the decision without creating an account. Run `npm run test:firebase-admissions` to test departments and admissions against the emulators. The public application endpoints have no rate limiting or App Check yet; add them before accepting applications from the open internet.
+
   The student dashboard shows live enrolled-course, attendance, assignment, timetable and upcoming-exam information; it does not calculate GPA or fees.
 
   Staff and institution administrators see live institution-wide student, course, assignment and exam totals, plus today's timetable. The overview is not filtered by instructor or department.

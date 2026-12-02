@@ -37,7 +37,7 @@ interface AuthContextType {
   isLoading: boolean;
   login: (email: string, password: string, role: UserRole) => Promise<void>;
   logout: () => Promise<void>;
-  register: (name: string, email: string, password: string, role: UserRole, phone: string, tenantJoinCode: string) => Promise<void>;
+  register: (name: string, email: string, password: string, role: UserRole, phone: string, tenantJoinCode: string, departmentId?: string) => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
 }
 
@@ -147,7 +147,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   };
 
-  const register = async (name: string, email: string, password: string, role: UserRole, phone: string, tenantJoinCode: string) => {
+  const register = async (name: string, email: string, password: string, role: UserRole, phone: string, tenantJoinCode: string, departmentId?: string) => {
     if (!isFirebaseConfigured || !auth || !functions) throw new Error("Configure Firebase and deploy Cloud Functions before creating accounts.");
     if (role !== "student") throw new Error("Public registration is limited to student accounts.");
     const validateJoinCode = httpsCallable<
@@ -167,10 +167,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       }
 
       const completeRegistration = httpsCallable<
-        { name: string; phone: string; tenantJoinCode: string },
+        { name: string; phone: string; tenantJoinCode: string; departmentId?: string },
         { id: string; role: UserRole; tenantId: string; name: string }
       >(functions, "completeRegistration");
-      const { data: profile } = await completeRegistration({ name, phone, tenantJoinCode });
+      const { data: profile } = await completeRegistration({ name, phone, tenantJoinCode, departmentId });
       if (profile.role !== "student") {
         await signOut(auth);
         throw new Error("This account already has a different role. Sign in instead.");

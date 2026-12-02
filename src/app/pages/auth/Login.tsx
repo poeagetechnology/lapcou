@@ -264,6 +264,12 @@ export function Login() {
               Register here
             </Link>
           </p>
+          <p className="text-center text-sm text-muted-foreground mt-2">
+            Want to join an institution?{" "}
+            <Link to="/apply" className="text-primary hover:underline font-semibold">
+              Apply for admission
+            </Link>
+          </p>
         </motion.div>
       </div>
     </div>

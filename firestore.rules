@@ -75,6 +75,16 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    match /departments/{departmentId} {
+      allow read: if sameTenant(resource.data.tenantId);
+      allow write: if false;
+    }
+
+    match /admissions/{admissionId} {
+      allow read: if canManageTenant(resource.data.tenantId);
+      allow write: if false;
+    }
+
     match /tracks/{trackId} {
       allow read: if sameTenant(resource.data.tenantId);
       allow write: if false;

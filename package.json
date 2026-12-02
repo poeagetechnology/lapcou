@@ -9,6 +9,7 @@
     "emulators": "npx --yes firebase-tools emulators:start --project demo-poeage --only auth,firestore,functions",
     "emulators:seed": "npm --prefix functions run seed-emulator",
     "test:firebase-workflow": "npx --yes firebase-tools emulators:exec --project demo-poeage --only auth,firestore,functions \"node --test functions/test/course-workflow.test.js\"",
+    "test:firebase-admissions": "npx --yes firebase-tools emulators:exec --project demo-poeage --only auth,firestore,functions \"node --test functions/test/admissions.test.js\"",
     "test:firebase-rules": "npx --yes firebase-tools emulators:exec --project demo-poeage-rules --only auth,firestore \"node --test functions/test/firestore-rules.test.js\""
   },
   "dependencies": {

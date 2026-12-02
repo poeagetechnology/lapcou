@@ -58,6 +58,39 @@ async function findActiveTenant(joinCode) {
   return tenants.docs[0];
 }
 
+function optionalText(value, maxLength) {
+  return typeof value === "string" ? value.trim().slice(0, maxLength) : "";
+}
+
+function slugify(name) {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
+}
+
+function requireJoinCode(data) {
+  const joinCode = requiredText(data?.tenantJoinCode, "Institution join code", 128);
+  if (joinCode.length < 24) {
+    throw new HttpsError("invalid-argument", "Institution join code is invalid.");
+  }
+  return joinCode;
+}
+
+async function tenantHasDepartments(tenantId) {
+  const departments = await db.collection("departments").where("tenantId", "==", tenantId).limit(1).get();
+  return !departments.empty;
+}
+
+async function findDepartment(tenantId, departmentId) {
+  const id = requiredText(departmentId, "Department", 150);
+  if (id.includes("/")) {
+    throw new HttpsError("invalid-argument", "Department is invalid.");
+  }
+  const department = await db.collection("departments").doc(id).get();
+  if (!department.exists || department.data().tenantId !== tenantId) {
+    throw new HttpsError("not-found", "Department was not found in this institution.");
+  }
+  return department;
+}
+
 exports.validateInstitutionJoinCode = onCall(async (request) => {
   const joinCode = requiredText(request.data?.tenantJoinCode, "Institution join code", 128);
   if (joinCode.length < 24) {
@@ -78,6 +111,9 @@ exports.completeRegistration = onCall(async (request) => {
 
   const tenant = await findActiveTenant(joinCode);
   const tenantId = tenant.id;
+  const department = (await tenantHasDepartments(tenantId) || request.data?.departmentId)
+    ? await findDepartment(tenantId, request.data?.departmentId)
+    : null;
   const userRecord = await getAuth().getUser(identity.uid);
   const profileRef = db.collection("users").doc(identity.uid);
 
@@ -102,6 +138,7 @@ exports.completeRegistration = onCall(async (request) => {
       phone: phone || null,
       role: "student",
       tenantId,
+      ...(department ? { department: department.data().name, departmentId: department.id } : {}),
       createdAt: FieldValue.serverTimestamp(),
     });
     return {
@@ -117,6 +154,222 @@ exports.completeRegistration = onCall(async (request) => {
     tenantId,
   });
   return profile;
+});
+
+function departmentFields(data) {
+  const code = requiredText(data?.code, "Department code", 20).toUpperCase();
+  if (!/^[A-Z0-9_-]+$/.test(code) || !slugify(code)) {
+    throw new HttpsError("invalid-argument", "Department code may contain only letters, numbers, hyphens and underscores.");
+  }
+  return {
+    name: requiredText(data?.name, "Department name", 120),
+    code,
+    head: optionalText(data?.head, 120),
+    description: optionalText(data?.description, 500),
+  };
+}
+
+exports.createDepartment = onCall(async (request) => {
+  const identity = requireStaff(request);
+  const fields = departmentFields(request.data);
+  const id = `${identity.token.tenantId}_${slugify(fields.code)}`;
+  try {
+    await db.collection("departments").doc(id).create({
+      tenantId: identity.token.tenantId,
+      ...fields,
+      createdBy: identity.uid,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+  } catch (error) {
+    if (error.code === 6 || error.code === "already-exists") {
+      throw new HttpsError("already-exists", "A department with this code already exists.");
+    }
+    throw error;
+  }
+  return { id };
+});
+
+exports.updateDepartment = onCall(async (request) => {
+  const identity = requireStaff(request);
+  const department = await findDepartment(identity.token.tenantId, request.data?.id);
+  const fields = departmentFields({ ...request.data, code: department.data().code });
+  await department.ref.update({
+    name: fields.name,
+    head: fields.head,
+    description: fields.description,
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  const members = await db.collection("users")
+    .where("tenantId", "==", identity.token.tenantId)
+    .where("departmentId", "==", department.id)
+    .get();
+  for (let index = 0; index < members.docs.length; index += 400) {
+    const batch = db.batch();
+    members.docs.slice(index, index + 400).forEach((member) => batch.update(member.ref, { department: fields.name }));
+    await batch.commit();
+  }
+  return { id: department.id };
+});
+
+exports.deleteDepartment = onCall(async (request) => {
+  const identity = requireStaff(request);
+  const department = await findDepartment(identity.token.tenantId, request.data?.id);
+  const [students, applications] = await Promise.all([
+    db.collection("users")
+      .where("tenantId", "==", identity.token.tenantId)
+      .where("departmentId", "==", department.id)
+      .limit(1).get(),
+    db.collection("admissions")
+      .where("tenantId", "==", identity.token.tenantId)
+      .where("departmentId", "==", department.id)
+      .where("status", "==", "pending")
+      .limit(1).get(),
+  ]);
+  if (!students.empty || !applications.empty) {
+    throw new HttpsError("failed-precondition", "Move this department's students and pending applications elsewhere before deleting it.");
+  }
+  await department.ref.delete();
+  return { id: department.id };
+});
+
+exports.listDepartmentsByJoinCode = onCall(async (request) => {
+  const tenant = await findActiveTenant(requireJoinCode(request.data));
+  const departments = await db.collection("departments").where("tenantId", "==", tenant.id).get();
+  return {
+    institution: tenant.data().name,
+    departments: departments.docs
+      .map((entry) => ({ id: entry.id, name: entry.data().name }))
+      .sort((left, right) => left.name.localeCompare(right.name)),
+  };
+});
+
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function admissionFields(data) {
+  const email = requiredText(data?.email, "Email", 160).toLowerCase();
+  if (!emailPattern.test(email)) {
+    throw new HttpsError("invalid-argument", "Enter a valid email address.");
+  }
+  const dateOfBirth = requiredText(data?.dateOfBirth, "Date of birth", 10);
+  const parsedBirthDate = new Date(`${dateOfBirth}T00:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth) || Number.isNaN(parsedBirthDate.getTime())
+    || parsedBirthDate >= new Date() || parsedBirthDate.getUTCFullYear() < 1900) {
+    throw new HttpsError("invalid-argument", "Enter a valid date of birth.");
+  }
+  let previousMarks = null;
+  if (data?.previousMarks !== undefined && data.previousMarks !== null && data.previousMarks !== "") {
+    previousMarks = Number(data.previousMarks);
+    if (!Number.isFinite(previousMarks) || previousMarks < 0 || previousMarks > 100) {
+      throw new HttpsError("invalid-argument", "Previous marks must be a percentage from 0 to 100.");
+    }
+  }
+  return {
+    name: requiredText(data?.name, "Full name", 120),
+    email,
+    phone: requiredText(data?.phone, "Phone number", 40),
+    dateOfBirth,
+    gender: optionalText(data?.gender, 20),
+    address: requiredText(data?.address, "Address", 300),
+    guardianName: requiredText(data?.guardianName, "Guardian name", 120),
+    guardianPhone: requiredText(data?.guardianPhone, "Guardian phone", 40),
+    previousQualification: requiredText(data?.previousQualification, "Previous qualification", 120),
+    previousInstitution: optionalText(data?.previousInstitution, 160),
+    previousMarks,
+    statement: optionalText(data?.statement, 1000),
+  };
+}
+
+exports.submitAdmissionApplication = onCall(async (request) => {
+  const tenant = await findActiveTenant(requireJoinCode(request.data));
+  const fields = admissionFields(request.data);
+  const department = await findDepartment(tenant.id, request.data?.departmentId);
+  const existing = await db.collection("admissions")
+    .where("tenantId", "==", tenant.id)
+    .where("email", "==", fields.email)
+    .where("status", "==", "pending")
+    .limit(1).get();
+  if (!existing.empty) {
+    throw new HttpsError("already-exists", "An application for this email is already awaiting review.");
+  }
+  const reference = await db.collection("admissions").add({
+    tenantId: tenant.id,
+    ...fields,
+    departmentId: department.id,
+    department: department.data().name,
+    status: "pending",
+    createdAt: FieldValue.serverTimestamp(),
+  });
+  return { id: reference.id, reference: reference.id.slice(0, 8).toUpperCase(), institution: tenant.data().name };
+});
+
+exports.reviewAdmissionApplication = onCall(async (request) => {
+  const identity = requireStaff(request);
+  const tenantId = identity.token.tenantId;
+  const decision = request.data?.decision;
+  if (decision !== "approve" && decision !== "reject") {
+    throw new HttpsError("invalid-argument", "Decision must be approve or reject.");
+  }
+  const note = optionalText(request.data?.note, 500);
+  const applicationId = requiredText(request.data?.id, "Application ID", 150);
+  if (applicationId.includes("/")) {
+    throw new HttpsError("invalid-argument", "Application ID is invalid.");
+  }
+  const applicationRef = db.collection("admissions").doc(applicationId);
+  const snapshot = await applicationRef.get();
+  if (!snapshot.exists || snapshot.data().tenantId !== tenantId) {
+    throw new HttpsError("not-found", "Application was not found in your institution.");
+  }
+  const application = snapshot.data();
+  if (application.status !== "pending") {
+    throw new HttpsError("failed-precondition", "This application has already been reviewed.");
+  }
+  const review = { reviewedBy: identity.uid, reviewedAt: FieldValue.serverTimestamp(), reviewNote: note };
+
+  if (decision === "reject") {
+    await applicationRef.update({ status: "rejected", ...review });
+    return { status: "rejected" };
+  }
+
+  const department = await findDepartment(tenantId, application.departmentId);
+  const temporaryPassword = `${randomBytes(9).toString("base64url")}!9`;
+  let account;
+  try {
+    account = await getAuth().createUser({
+      email: application.email,
+      password: temporaryPassword,
+      displayName: application.name,
+    });
+  } catch (error) {
+    if (error.code === "auth/email-already-exists") {
+      throw new HttpsError("already-exists", "An account with this email already exists. Reject this application or ask the applicant to sign in.");
+    }
+    throw error;
+  }
+  try {
+    await getAuth().setCustomUserClaims(account.uid, { role: "student", tenantId });
+    await db.runTransaction(async (transaction) => {
+      const current = await transaction.get(applicationRef);
+      if (current.data().status !== "pending") {
+        throw new HttpsError("failed-precondition", "This application has already been reviewed.");
+      }
+      transaction.create(db.collection("users").doc(account.uid), {
+        name: application.name,
+        email: application.email,
+        phone: application.phone,
+        role: "student",
+        tenantId,
+        department: department.data().name,
+        departmentId: department.id,
+        admissionId: applicationId,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      transaction.update(applicationRef, { status: "approved", studentId: account.uid, ...review });
+    });
+  } catch (error) {
+    await getAuth().deleteUser(account.uid).catch(() => undefined);
+    throw error;
+  }
+  return { status: "approved", studentId: account.uid, email: application.email, temporaryPassword };
 });
 
 exports.createCourse = onCall(async (request) => {
@@ -447,10 +700,6 @@ exports.recordExamResult = onCall(async (request) => {
 });
 
 const assessmentKinds = new Set(["daily", "practice"]);
-
-function slugify(name) {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
-}
 
 exports.createTrack = onCall(async (request) => {
   const identity = requireStaff(request);

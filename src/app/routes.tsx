@@ -15,6 +15,8 @@ import { CoursesPage } from "./pages/student/CoursesPage";
 import { Students } from "./pages/admin/Students";
 import { StaffManagement } from "./pages/admin/StaffManagement";
 import { Departments } from "./pages/admin/Departments";
+import { Admissions } from "./pages/admin/Admissions";
+import { AdmissionApplication } from "./pages/public/AdmissionApplication";
 import { Courses } from "./pages/admin/Courses";
 import { Timetable } from "./pages/common/Timetable";
 import { Attendance } from "./pages/common/Attendance";
@@ -87,6 +89,10 @@ export const router = createBrowserRouter([
     element: <Register />,
   },
   {
+    path: "/apply",
+    element: <AdmissionApplication />,
+  },
+  {
     path: "/forgot-password",
     element: <ForgotPassword />,
   },
@@ -115,6 +121,7 @@ export const router = createBrowserRouter([
       { path: "students", element: <Students /> },
       { path: "staff", element: <StaffManagement /> },
       { path: "departments", element: <Departments /> },
+      { path: "admissions", element: <Admissions /> },
       { path: "courses", element: <Courses /> },
       { path: "timetable", element: <Timetable /> },
       { path: "attendance", element: <Attendance /> },
@@ -133,6 +140,7 @@ export const router = createBrowserRouter([
       { path: "students", element: <Students /> },
       { path: "staff", element: <StaffManagement /> },
       { path: "departments", element: <Departments /> },
+      { path: "admissions", element: <Admissions /> },
       { path: "courses", element: <Courses /> },
       { path: "attendance", element: <Attendance /> },
       { path: "assignments", element: <Assignments /> },
@@ -152,6 +160,7 @@ export const router = createBrowserRouter([
       { path: "students", element: <Students /> },
       { path: "staff", element: <StaffManagement /> },
       { path: "departments", element: <Departments /> },
+      { path: "admissions", element: <Admissions /> },
       { path: "courses", element: <Courses /> },
       { path: "attendance", element: <Attendance /> },
       { path: "timetable", element: <Timetable /> },
@@ -169,6 +178,8 @@ export const router = createBrowserRouter([
       { index: true, element: <InstitutionDashboard /> },
       { path: "practice", element: <Practice /> },
       { path: "students", element: <Students /> },
+      { path: "departments", element: <Departments /> },
+      { path: "admissions", element: <Admissions /> },
       { path: "attendance", element: <Attendance /> },
       { path: "assignments", element: <Assignments /> },
       { path: "exams", element: <Exams /> },

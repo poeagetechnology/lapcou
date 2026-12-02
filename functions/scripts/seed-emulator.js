@@ -15,8 +15,14 @@ const testAccounts = [
   { role: "principal", label: "Institution Admin", email: "institution-admin@poeage.test", name: "Local Institution Admin" },
   { role: "hod", label: "Branch Admin", email: "branch-admin@poeage.test", name: "Local Branch Admin" },
   { role: "staff", label: "Instructor", email: "instructor@poeage.test", name: "Local Instructor" },
-  { role: "student", label: "Student", email: "student@poeage.test", name: "Local Student" },
+  { role: "student", label: "Student", email: "student@poeage.test", name: "Local Student", department: "cse" },
   { role: "parent", label: "Parent", email: "parent@poeage.test", name: "Local Parent" },
+];
+const departments = [
+  { code: "CSE", name: "Computer Science & Engineering", head: "Local HOD", description: "Programming, data and software engineering" },
+  { code: "ECE", name: "Electronics & Communication", head: "", description: "Circuits, embedded systems and communication" },
+  { code: "MECH", name: "Mechanical Engineering", head: "", description: "Design, CAD and manufacturing" },
+  { code: "CIVIL", name: "Civil Engineering", head: "", description: "Structures, surveying and BIM" },
 ];
 
 initializeApp({ projectId: process.env.GCLOUD_PROJECT || "demo-poeage" });
@@ -50,6 +56,12 @@ async function main() {
   });
   await auth.setCustomUserClaims(user.uid, { role: "admin", tenantId, platformAdmin: true });
 
+  for (const department of departments) {
+    await db.collection("departments").doc(`${tenantId}_${department.code.toLowerCase()}`).set({
+      tenantId, ...department, createdBy: user.uid, createdAt: FieldValue.serverTimestamp(),
+    });
+  }
+
   for (const account of testAccounts) {
     let testUser;
     try {
@@ -59,11 +71,13 @@ async function main() {
       if (error.code !== "auth/user-not-found") throw error;
       testUser = await auth.createUser({ email: account.email, password: testPassword, displayName: account.name, emailVerified: true });
     }
+    const accountDepartment = departments.find((item) => item.code.toLowerCase() === account.department);
     await db.collection("users").doc(testUser.uid).set({
       name: account.name,
       email: account.email,
       role: account.role,
       tenantId,
+      ...(accountDepartment ? { department: accountDepartment.name, departmentId: `${tenantId}_${accountDepartment.code.toLowerCase()}` } : {}),
       createdAt: FieldValue.serverTimestamp(),
     });
     await auth.setCustomUserClaims(testUser.uid, { role: account.role, tenantId });
