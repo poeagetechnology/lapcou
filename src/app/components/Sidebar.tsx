@@ -207,7 +207,8 @@ const navigationByRole: Record<string, NavSection[]> = {
       label: "ACCOUNT",
       items: [
         { name: "Payments", path: "/parent", icon: DollarSign },
-        { name: "Profile", path: "/parent", icon: UserCircle },
+        { name: "Profile", path: "/parent/profile", icon: UserCircle },
+        { name: "Settings", path: "/parent/settings", icon: Settings },
       ],
     },
   ],
